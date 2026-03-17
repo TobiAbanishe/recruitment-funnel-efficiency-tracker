@@ -1,0 +1,368 @@
+// ─────────────────────────────────────────────────────────────────────────────
+// RECRUITMENT FUNNEL EFFICIENCY TRACKER — DAX MEASURES
+// Author: Tobi Abanishe
+// Power BI Model: recruitment_funnel_data.csv
+// ─────────────────────────────────────────────────────────────────────────────
+// Table Reference: RecruitmentFunnel
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SECTION 1: VOLUME MEASURES
+// ─────────────────────────────────────────────────────────────────────────────
+
+Total Vacancies = 
+    COUNTROWS(RecruitmentFunnel)
+
+Total Vacancies Filled = 
+    CALCULATE(
+        COUNTROWS(RecruitmentFunnel),
+        RecruitmentFunnel[filled] = TRUE()
+    )
+
+Fill Rate % = 
+    DIVIDE(
+        [Total Vacancies Filled],
+        [Total Vacancies],
+        0
+    ) * 100
+
+Total Applications = 
+    SUM(RecruitmentFunnel[applications])
+
+Total Hires = 
+    SUM(RecruitmentFunnel[offer_accepted])
+
+Total Offers Made = 
+    SUM(RecruitmentFunnel[offer_made])
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SECTION 2: FUNNEL STAGE CONVERSION RATES
+// Core diagnostic: where candidates are being lost at each stage
+// ─────────────────────────────────────────────────────────────────────────────
+
+CV Screening Rate % = 
+    DIVIDE(
+        SUM(RecruitmentFunnel[cv_screened]),
+        SUM(RecruitmentFunnel[applications]),
+        0
+    ) * 100
+
+Phone Screen Pass Rate % = 
+    DIVIDE(
+        SUM(RecruitmentFunnel[phone_screen]),
+        SUM(RecruitmentFunnel[cv_screened]),
+        0
+    ) * 100
+
+First Interview Pass Rate % = 
+    DIVIDE(
+        SUM(RecruitmentFunnel[first_interview]),
+        SUM(RecruitmentFunnel[phone_screen]),
+        0
+    ) * 100
+
+Assessment Pass Rate % = 
+    DIVIDE(
+        SUM(RecruitmentFunnel[assessment]),
+        SUM(RecruitmentFunnel[first_interview]),
+        0
+    ) * 100
+
+Final Interview Pass Rate % = 
+    DIVIDE(
+        SUM(RecruitmentFunnel[final_interview]),
+        SUM(RecruitmentFunnel[assessment]),
+        0
+    ) * 100
+
+Offer Conversion Rate % = 
+    DIVIDE(
+        SUM(RecruitmentFunnel[offer_made]),
+        SUM(RecruitmentFunnel[final_interview]),
+        0
+    ) * 100
+
+Offer Acceptance Rate % = 
+    DIVIDE(
+        SUM(RecruitmentFunnel[offer_accepted]),
+        SUM(RecruitmentFunnel[offer_made]),
+        0
+    ) * 100
+
+// Overall end-to-end funnel efficiency: applications → accepted offer
+Overall Funnel Efficiency % = 
+    DIVIDE(
+        SUM(RecruitmentFunnel[offer_accepted]),
+        SUM(RecruitmentFunnel[applications]),
+        0
+    ) * 100
+
+Applications Per Hire = 
+    DIVIDE(
+        SUM(RecruitmentFunnel[applications]),
+        SUM(RecruitmentFunnel[offer_accepted]),
+        0
+    )
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SECTION 3: TIME-TO-FILL METRICS
+// ─────────────────────────────────────────────────────────────────────────────
+
+Avg Time to Fill (Days) = 
+    AVERAGEX(
+        FILTER(
+            RecruitmentFunnel,
+            RecruitmentFunnel[filled] = TRUE()
+        ),
+        RecruitmentFunnel[time_to_fill_days]
+    )
+
+Avg Days to First Screen = 
+    AVERAGE(RecruitmentFunnel[days_to_first_screen])
+
+Avg Days to Phone Screen = 
+    AVERAGE(RecruitmentFunnel[days_to_phone_screen])
+
+Avg Days to Offer = 
+    AVERAGE(RecruitmentFunnel[days_to_offer])
+
+// Time-to-fill index: 1.0 = average. Below 1.0 = faster than average.
+// Useful for benchmarking individual channels vs the fleet average.
+Time to Fill Index = 
+    DIVIDE(
+        [Avg Time to Fill (Days)],
+        CALCULATE(
+            AVERAGEX(
+                FILTER(RecruitmentFunnel, RecruitmentFunnel[filled] = TRUE()),
+                RecruitmentFunnel[time_to_fill_days]
+            ),
+            ALL(RecruitmentFunnel[sourcing_channel])
+        ),
+        BLANK()
+    )
+
+// Highlight channels that are 20%+ slower than average
+Is Slow Channel = 
+    IF([Time to Fill Index] > 1.20, "⚠ Slow", "✓ Normal")
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SECTION 4: COST EFFICIENCY
+// ─────────────────────────────────────────────────────────────────────────────
+
+Avg Cost Per Hire (USD) = 
+    AVERAGEX(
+        FILTER(
+            RecruitmentFunnel,
+            RecruitmentFunnel[filled] = TRUE()
+        ),
+        RecruitmentFunnel[cost_per_hire_usd]
+    )
+
+Total Recruiting Spend (USD) = 
+    SUMX(
+        FILTER(
+            RecruitmentFunnel,
+            RecruitmentFunnel[filled] = TRUE()
+        ),
+        RecruitmentFunnel[cost_per_hire_usd]
+    )
+
+Cost per Application (USD) = 
+    DIVIDE(
+        [Total Recruiting Spend (USD)],
+        [Total Applications],
+        0
+    )
+
+// ROI ratio: hires delivered per $1,000 of sourcing spend
+Hires per $1K Spend = 
+    DIVIDE(
+        [Total Hires],
+        [Total Recruiting Spend (USD)] / 1000,
+        0
+    )
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SECTION 5: SOURCING BUDGET VS OUTCOME ANALYSIS
+// The core tension: where budget goes vs where hires come from
+// ─────────────────────────────────────────────────────────────────────────────
+
+// % of total hires attributed to this channel
+Channel Hire Share % = 
+    DIVIDE(
+        [Total Hires],
+        CALCULATE(
+            SUM(RecruitmentFunnel[offer_accepted]),
+            ALL(RecruitmentFunnel[sourcing_channel])
+        ),
+        0
+    ) * 100
+
+// Budget share attributed to this channel (from sourcing_budget_share_pct field)
+Channel Budget Share % = 
+    AVERAGE(RecruitmentFunnel[sourcing_budget_share_pct])
+
+// ROI Gap: positive = delivering more hires than budget share → underfunded
+// Negative = receiving more budget than hire output → overfunded
+Sourcing ROI Gap = 
+    [Channel Hire Share %] - [Channel Budget Share %]
+
+// Label for visual callouts
+ROI Gap Label = 
+    VAR Gap = [Sourcing ROI Gap]
+    RETURN
+        SWITCH(
+            TRUE(),
+            Gap > 10,  "🔥 Severely Underfunded",
+            Gap > 3,   "↑ Underfunded",
+            Gap < -10, "🚫 Severely Overfunded",
+            Gap < -3,  "↓ Overfunded",
+            "≈ Balanced"
+        )
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SECTION 6: CHANNEL QUALITY INDEX
+// Composite score weighting: funnel efficiency, offer acceptance, time-to-fill
+// ─────────────────────────────────────────────────────────────────────────────
+
+// Normalised scores (0–100): higher = better
+Normalised Funnel Efficiency = 
+    DIVIDE(
+        [Overall Funnel Efficiency %],
+        CALCULATE(
+            MAXX(
+                VALUES(RecruitmentFunnel[sourcing_channel]),
+                [Overall Funnel Efficiency %]
+            ),
+            ALL(RecruitmentFunnel[sourcing_channel])
+        ),
+        0
+    ) * 100
+
+Normalised Offer Acceptance = 
+    DIVIDE(
+        [Offer Acceptance Rate %],
+        CALCULATE(
+            MAXX(
+                VALUES(RecruitmentFunnel[sourcing_channel]),
+                [Offer Acceptance Rate %]
+            ),
+            ALL(RecruitmentFunnel[sourcing_channel])
+        ),
+        0
+    ) * 100
+
+// Time-to-fill: LOWER is BETTER — invert the normalisation
+Normalised Speed Score = 
+    VAR MaxTime = 
+        CALCULATE(
+            MAXX(
+                VALUES(RecruitmentFunnel[sourcing_channel]),
+                [Avg Time to Fill (Days)]
+            ),
+            ALL(RecruitmentFunnel[sourcing_channel])
+        )
+    VAR MinTime = 
+        CALCULATE(
+            MINX(
+                VALUES(RecruitmentFunnel[sourcing_channel]),
+                [Avg Time to Fill (Days)]
+            ),
+            ALL(RecruitmentFunnel[sourcing_channel])
+        )
+    RETURN
+        DIVIDE(
+            MaxTime - [Avg Time to Fill (Days)],
+            MaxTime - MinTime,
+            0
+        ) * 100
+
+// Composite Channel Quality Index (weighted)
+// Funnel efficiency 40%, Offer acceptance 30%, Speed 30%
+Channel Quality Index = 
+    (
+        [Normalised Funnel Efficiency] * 0.40 +
+        [Normalised Offer Acceptance]  * 0.30 +
+        [Normalised Speed Score]        * 0.30
+    )
+
+Channel Quality Tier = 
+    VAR CQI = [Channel Quality Index]
+    RETURN
+        SWITCH(
+            TRUE(),
+            CQI >= 75, "⭐ High Performers",
+            CQI >= 50, "◉ Mid-Tier",
+            CQI >= 25, "▽ Underperforming",
+            "✖ Review Required"
+        )
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SECTION 7: PERIOD-OVER-PERIOD COMPARISON
+// For time-series analysis across quarters
+// ─────────────────────────────────────────────────────────────────────────────
+
+// These measures require a separate Date or Quarter table connected to the model.
+// If using the quarter field directly from RecruitmentFunnel, filter manually.
+
+Hires This Period = 
+    CALCULATE(
+        SUM(RecruitmentFunnel[offer_accepted]),
+        FILTER(
+            ALL(RecruitmentFunnel[quarter]),
+            RecruitmentFunnel[quarter] = MAX(RecruitmentFunnel[quarter])
+        )
+    )
+
+// Average time-to-fill trend flag (current quarter vs average of all quarters)
+TTF vs All-Quarter Avg = 
+    VAR CurrentQtrTTF = [Avg Time to Fill (Days)]
+    VAR AllQtrAvgTTF = 
+        CALCULATE(
+            AVERAGEX(
+                FILTER(RecruitmentFunnel, RecruitmentFunnel[filled] = TRUE()),
+                RecruitmentFunnel[time_to_fill_days]
+            ),
+            ALL(RecruitmentFunnel[quarter])
+        )
+    RETURN
+        DIVIDE(CurrentQtrTTF - AllQtrAvgTTF, AllQtrAvgTTF, 0) * 100
+
+
+// ─────────────────────────────────────────────────────────────────────────────
+// SECTION 8: TOOLTIP / DETAIL MEASURES
+// Used in Power BI tooltips and detail panels
+// ─────────────────────────────────────────────────────────────────────────────
+
+Selected Channel Name = 
+    SELECTEDVALUE(RecruitmentFunnel[sourcing_channel], "All Channels")
+
+Selected Job Family = 
+    SELECTEDVALUE(RecruitmentFunnel[job_family], "All Families")
+
+Selected Location = 
+    SELECTEDVALUE(RecruitmentFunnel[location], "All Locations")
+
+// Formatted display: "21.2 days (2× faster than Job Boards)"
+// Anchor channel hardcoded to Job Boards for the Unilever benchmark framing
+Time to Fill vs Job Boards Label = 
+    VAR CurrentTTF = [Avg Time to Fill (Days)]
+    VAR JobBoardTTF = 
+        CALCULATE(
+            AVERAGEX(
+                FILTER(RecruitmentFunnel, RecruitmentFunnel[filled] = TRUE()),
+                RecruitmentFunnel[time_to_fill_days]
+            ),
+            RecruitmentFunnel[sourcing_channel] = "Job Boards",
+            ALL(RecruitmentFunnel[sourcing_channel])
+        )
+    VAR Ratio = DIVIDE(JobBoardTTF, CurrentTTF, 1)
+    RETURN
+        FORMAT(CurrentTTF, "0.0") & " days ("
+        & FORMAT(Ratio, "0.0") & "× vs Job Boards)"
